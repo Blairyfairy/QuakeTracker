@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QuakeTracker</title>
+
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+
+<style>
+/* --- GENERAL --- */
+body {
+  font-family:'Poppins',sans-serif;
+  margin:0;
+  background:#f5f7fa;
+}
+header {
+  background: linear-gradient(90deg,#e74c3c,#c0392b);
+  padding:16px 28px;
+  color:white;
+}
+.header-container{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  max-width:1200px;
+  margin:auto;
+}
+.logo{
+  font-size:1.6em;
+  font-weight:600;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  cursor:pointer;
+  transition: transform 0.3s ease;
+}
+.logo:hover { transform: scale(1.05) rotate(-2deg);}
+.region-input{
+  display:flex;
+  gap:6px;
+}
+.region-input input{
+  padding:8px;
+  border-radius:5px;
+  border:none;
+  width:200px;
+  transition: box-shadow 0.3s ease;
+}
+.region-input input:focus{ box-shadow:0 0 10px #FFD93D; outline:none;}
+.region-input button{
+  padding:8px 14px;
+  border:none;
+  border-radius:5px;
+  background:#FFD93D;
+  cursor:pointer;
+  font-weight:600;
+  transition: transform 0.2s ease;
+}
+.region-input button:hover{ transform: scale(1.05);}
+
+/* MAP */
+#map{
+  height:70vh;
+  width:100%;
+  margin:0;
+}
+
+/* EARTHQUAKE INFO CARD */
+#quakeInfo{
+  padding:15px;
+  background:white;
+  box-shadow:0 8px 20px rgba(0,0,0,.25);
+  max-width:450px;
+  margin:0 auto;
+  border-radius:12px;
+  text-align:center;
+  transform: translateY(-20px);
+  opacity:0;
+  transition: all 0.5s ease;
+}
+#quakeInfo.show{
+  transform: translateY(0);
+  opacity:1;
+}
+#quakeInfo h2{
+  margin-top:0;
+  color:#e74c3c;
+}
+#quakeInfo p{
+  margin:6px 0;
+}
+
+/* FOOTER */
+footer{
+  background: linear-gradient(135deg,#0a2540,#102e56);
+  color:#d0d8e5;
+  padding:40px 20px 20px 20px;
+}
+.footer-container{
+  max-width:1200px;
+  margin:auto;
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(250px,1fr));
+  gap:30px;
+}
+.footer-section h3{
+  margin-top:0;
+  color:#ffffff;
+}
+.footer-section p{
+  font-size:.9em;
+  line-height:1.6em;
+}
+.footer-bottom{
+  text-align:center;
+  margin-top:30px;
+  font-size:.85em;
+  color:#8fa6c0;
+}
+
+@media (max-width:600px){
+  .header-container{
+    flex-direction:column;
+    gap:10px;
+  }
+  .region-input input{width:100%;}
+}
+</style>
+</head>
+
+<body>
+<header>
+  <div class="header-container">
+    <div class="logo">QuakeTracker 🌎⚡</div>
+    <div class="region-input">
+      <input type="text" id="regionInput" placeholder="Enter region or leave empty">
+      <button id="fetchQuakeBtn">Check Quakes</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div id="map"></div>
+  <div id="quakeInfo"></div>
+</main>
+
+<footer>
+  <div class="footer-container">
+    <div class="footer-section">
+      <h3>About QuakeTracker</h3>
+      <p>
+        Track live earthquakes worldwide. Click markers to see magnitude, depth, and time. Built with Leaflet.js and the USGS Earthquake API.
+      </p>
+    </div>
+
+    <div class="footer-section">
+      <h3>How to Use</h3>
+      <p>
+        • Enter region (optional) & click <strong>Check Quakes</strong><br>
+        • Click map markers for quake details<br>
+        • Mobile-friendly & responsive
+      </p>
+    </div>
+
+    <div class="footer-section">
+      <h3>Technology Used</h3>
+      <p>
+        • USGS Earthquake API (No API key)<br>
+        • Leaflet.js for interactive maps<br>
+        • HTML / CSS / JavaScript<br>
+        • OpenStreetMap tiles
+      </p>
+    </div>
+  </div>
+  <div class="footer-bottom">2026 QuakeTracker</div>
+</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// --- INITIALIZE MAP ---
+const map = L.map('map').setView([20,0], 2);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+    attribution: '&copy; OpenStreetMap contributors'
+}).addTo(map);
+
+// Marker layer
+let quakeLayer = L.layerGroup().addTo(map);
+
+// --- FETCH QUAKES ---
+async function fetchQuakes() {
+  document.getElementById('quakeInfo').classList.remove('show');
+  quakeLayer.clearLayers();
+  
+  let region = document.getElementById('regionInput').value.trim();
+  let url = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson';
+  
+  const res = await fetch(url);
+  const data = await res.json();
+  const features = data.features;
+
+  // Filter by region if entered
+  const quakes = region ? features.filter(q => q.properties.place.toLowerCase().includes(region.toLowerCase())) : features;
+  
+  if(quakes.length === 0){
+    alert('No earthquakes found for this region.');
+    return;
+  }
+  
+  quakes.forEach(q => {
+    const [lon, lat, depth] = q.geometry.coordinates;
+    const mag = q.properties.mag;
+    const place = q.properties.place;
+    const time = new Date(q.properties.time).toLocaleString();
+
+    const color = mag >= 5 ? 'red' : mag >= 3 ? 'orange' : 'yellow';
+    const marker = L.circleMarker([lat, lon],{
+      radius: mag * 3,
+      fillColor: color,
+      color:'#000',
+      weight:1,
+      opacity:1,
+      fillOpacity:0.7
+    }).addTo(quakeLayer);
+
+    marker.bindPopup(`<b>${place}</b><br>Magnitude: ${mag}<br>Depth: ${depth} km<br>${time}`);
+
+    marker.on('click', () => {
+      const info = document.getElementById('quakeInfo');
+      info.innerHTML = `
+        <h2>${place}</h2>
+        <p><strong>Magnitude:</strong> ${mag}</p>
+        <p><strong>Depth:</strong> ${depth} km</p>
+        <p><strong>Time:</strong> ${time}</p>
+      `;
+      info.classList.add('show');
+      info.scrollIntoView({behavior:'smooth'});
+    });
+  });
+
+  map.fitBounds(quakeLayer.getBounds());
+}
+
+// Event listener
+document.getElementById('fetchQuakeBtn').addEventListener('click', fetchQuakes);
+
+// Auto load latest quakes on page load
+fetchQuakes();
+</script>
+</body>
+</html>
